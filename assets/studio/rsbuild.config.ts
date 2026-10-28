@@ -80,7 +80,10 @@ export default defineConfig({
       name: 'pimcore_wysiwyg_editor_bundle',
       filename: 'static/js/remoteEntry.js',
       exposes: {
-        './plugins': './js/src/plugins.ts'
+        './plugins': './js/src/plugins.ts',
+        // the bare editor for the portal; it imports nothing from Studio, so the Studio remote
+        // below is never requested when the portal loads it
+        './portal-editor': './js/src/portal/index.ts'
       },
       dts: false,
       remotes: {
@@ -110,6 +113,12 @@ export default defineConfig({
           eager: true,
           version: '6.1.x',
           requiredVersion: '6.1.x'
+        },
+        // provided by the portal that loads './portal-editor'; never bundled here
+        '@pimcore/portal-ui-kit': {
+          singleton: true,
+          import: false,
+          requiredVersion: false
         }
       }
     })

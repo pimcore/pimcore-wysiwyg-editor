@@ -10,8 +10,7 @@
 
 import React, { useEffect, useState } from 'react'
 import { Modal } from 'antd'
-import { CodeEditor } from '@pimcore/studio-ui-bundle/components'
-import { useTranslation } from '@pimcore/studio-ui-bundle/app'
+import { type CodeEditorProps, useEditorServices } from './editor-services'
 import { useStyles } from './custom-wysiwyg-editor.styles'
 
 export interface CodeViewModalProps {
@@ -20,10 +19,11 @@ export interface CodeViewModalProps {
   readOnly?: boolean
   onCancel: () => void
   onApply: (value: string) => void
+  CodeEditor: React.ComponentType<CodeEditorProps>
 }
 
-export const CodeViewModal = ({ open, value, readOnly = false, onCancel, onApply }: CodeViewModalProps): React.JSX.Element => {
-  const { t } = useTranslation()
+export const CodeViewModal = ({ open, value, readOnly = false, onCancel, onApply, CodeEditor }: CodeViewModalProps): React.JSX.Element => {
+  const { t } = useEditorServices()
   const { styles } = useStyles()
   const [draft, setDraft] = useState(value)
 
