@@ -110,6 +110,23 @@ export const LinkIcon = (): React.JSX.Element => (
   </ToolbarIcon>
 )
 
+export const ElementLinkIcon = (): React.JSX.Element => (
+  <ToolbarIcon>
+    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+    <polyline points="14 2 14 8 20 8" />
+    <path d="M10 15.5a2.5 2.5 0 0 0 3.77.27l1.5-1.5a2.5 2.5 0 0 0-3.54-3.54l-.86.86" />
+    <path d="M12 13.5a2.5 2.5 0 0 0-3.77-.27l-1.5 1.5a2.5 2.5 0 0 0 3.54 3.54l.85-.85" />
+  </ToolbarIcon>
+)
+
+export const ImageIcon = (): React.JSX.Element => (
+  <ToolbarIcon>
+    <rect height="18" rx="2" ry="2" width="18" x="3" y="3" />
+    <circle cx="8.5" cy="8.5" r="1.5" />
+    <polyline points="21 15 16 10 5 21" />
+  </ToolbarIcon>
+)
+
 export const ClearFormatIcon = (): React.JSX.Element => (
   <ToolbarIcon>
     <path d="M17 15l4 4" />

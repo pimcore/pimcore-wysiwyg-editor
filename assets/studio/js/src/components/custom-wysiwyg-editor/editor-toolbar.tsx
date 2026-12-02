@@ -10,7 +10,7 @@
 
 import React, { useEffect, useRef, useState } from 'react'
 import { Button, Input, Popover, Select, Tooltip } from 'antd'
-import { useTranslation } from '@pimcore/studio-ui-bundle/app'
+import { useEditorServices } from './editor-services'
 import { useStyles } from './custom-wysiwyg-editor.styles'
 import { type FormatState, type InlineMark } from './use-editor-selection'
 import { useStickyToolbar } from './sticky-toolbar'
@@ -19,7 +19,9 @@ import {
   BoldIcon,
   ClearFormatIcon,
   CodeViewIcon,
+  ElementLinkIcon,
   HorizontalRuleIcon,
+  ImageIcon,
   ItalicIcon,
   LinkIcon,
   IndentIcon,
@@ -39,8 +41,13 @@ export interface EditorToolbarProps {
   onInsertLink: (url: string, text: string) => void
   linkPopoverOpen: boolean
   onLinkPopoverOpenChange: (open: boolean) => void
-  onOpenCodeView: () => void
+  /** Without it, the toolbar has no code view button. */
+  onOpenCodeView?: () => void
   onPasteAsPlainText: () => void
+  /** Without it, there is no button to link to an element. */
+  onPickLink?: () => void
+  /** Without it, there is no button to place an image. */
+  onPickImage?: () => void
 }
 
 const BLOCK_OPTIONS = [
@@ -62,9 +69,11 @@ export const EditorToolbar = ({
   linkPopoverOpen,
   onLinkPopoverOpenChange,
   onOpenCodeView,
-  onPasteAsPlainText
+  onPasteAsPlainText,
+  onPickLink,
+  onPickImage
 }: EditorToolbarProps): React.JSX.Element => {
-  const { t } = useTranslation()
+  const { t } = useEditorServices()
   const { styles, cx } = useStyles()
   const [linkUrl, setLinkUrl] = useState('')
   const [linkText, setLinkText] = useState('')
@@ -226,12 +235,14 @@ export const EditorToolbar = ({
           />
         </Tooltip>
       </Popover>
+      { onPickLink !== undefined && toolbarButton(<ElementLinkIcon />, t('wysiwyg-editor.toolbar.element-link'), onPickLink) }
+      { onPickImage !== undefined && toolbarButton(<ImageIcon />, t('wysiwyg-editor.toolbar.image'), onPickImage) }
 
       <div className={ styles.toolbarDivider } />
 
       { formatButton(<ClearFormatIcon />, t('wysiwyg-editor.toolbar.remove-format'), 'removeFormat') }
       { toolbarButton(<PastePlainTextIcon />, t('wysiwyg-editor.toolbar.paste-plain-text'), onPasteAsPlainText) }
-      { toolbarButton(<CodeViewIcon />, t('wysiwyg-editor.toolbar.code-view'), onOpenCodeView) }
+      { onOpenCodeView !== undefined && toolbarButton(<CodeViewIcon />, t('wysiwyg-editor.toolbar.code-view'), onOpenCodeView) }
     </div>
   )
 }
