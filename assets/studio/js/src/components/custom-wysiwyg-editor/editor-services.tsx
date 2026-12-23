@@ -48,6 +48,11 @@ export interface EditorServices {
   pickLink?: () => Promise<EditorElement | null | undefined>
   /** Asks the user for an image asset to place; resolves to nothing when they cancel. */
   pickImage?: () => Promise<EditorElement | null | undefined>
+  /**
+   * Whether a picked image goes through the image dialog, which also edits an image already in the
+   * text. Otherwise it is placed straight away.
+   */
+  imageDialog?: boolean
   /** Whether a link keeps its element reference when its address is changed by hand. */
   keepsElementOnHrefEdit?: boolean
 }

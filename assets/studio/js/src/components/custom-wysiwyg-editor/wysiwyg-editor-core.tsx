@@ -12,7 +12,7 @@ import React, { forwardRef, useEffect, useImperativeHandle, useRef, useState } f
 import { readClipboardText } from './clipboard'
 import { isNil } from 'lodash'
 import { useStyles } from './custom-wysiwyg-editor.styles'
-import { EditorToolbar } from './editor-toolbar'
+import { EditorToolbar, type ImageAsset, type ImageChanges, type ImageSize } from './editor-toolbar'
 import { CodeViewModal } from './code-view-modal'
 import { type EditorElement, useEditorServices } from './editor-services'
 import { escapeHtml, toCssDimension } from './html-utils'
@@ -21,6 +21,7 @@ import {
   findEnclosingLink,
   findInlineMark,
   findListItem,
+  findSelectedImage,
   isBlockElement,
   isBoldWeight,
   isItalicStyle,
@@ -548,15 +549,18 @@ export const WysiwygEditorCore = forwardRef<WysiwygEditorCoreRef, WysiwygEditorC
     const [hasFocus, setHasFocus] = useState(false)
     const [linkPopoverOpen, setLinkPopoverOpen] = useState(false)
     const [codeViewOpen, setCodeViewOpen] = useState(false)
+    const [imagePopoverOpen, setImagePopoverOpen] = useState(false)
+    const [chosenImageAsset, setChosenImageAsset] = useState<ImageAsset | undefined>(undefined)
     const inlineLeadToken = useRef(Math.random().toString(36).slice(2))
     const { styles } = useStyles()
     const services = useEditorServices()
     const { t } = services
 
     const isEditable = disabled !== true
+    const hasImageDialog = services.imageDialog === true && !isNil(services.pickImage)
     // the toolbar stays out of the way until the field is actually being worked on, but must
     // survive controls that render in a portal and therefore steal focus out of the wrapper
-    const showToolbar = isEditable && (hasFocus || linkPopoverOpen || codeViewOpen)
+    const showToolbar = isEditable && (hasFocus || linkPopoverOpen || codeViewOpen || imagePopoverOpen)
 
     const { formatState, refreshFormatState, restoreSelection } = useEditorSelection(contentRef, showToolbar)
 
@@ -1256,7 +1260,7 @@ export const WysiwygEditorCore = forwardRef<WysiwygEditorCoreRef, WysiwygEditorC
      * `pimcore_id`/`pimcore_type` attributes, replaces `src` with the asset's public path and
      * regenerates a thumbnail from the width attribute (`Pimcore\Tool\Text::wysiwygText()`).
      */
-    const buildImageHtml = (data: Record<string, any>): string => {
+    const buildImageHtml = (data: Record<string, any>, details: { alt?: string, size?: ImageSize } = {}): string => {
       const assetId = Number(data.id)
       const assetWidth = Number(data.width)
       const knownWidth = Number.isFinite(assetWidth) && assetWidth > 0
@@ -1269,10 +1273,17 @@ export const WysiwygEditorCore = forwardRef<WysiwygEditorCoreRef, WysiwygEditorC
         ? String(data.fullPath)
         : services.imageUrl(assetId, { width: DROPPED_IMAGE_WIDTH })
 
+      const size = details.size ?? {}
+      const sizeStyle = [
+        ...(isNil(size.width) ? [] : [`width: ${size.width}px;`]),
+        ...(isNil(size.height) ? [] : [`height: ${size.height}px;`])
+      ].join(' ')
+
       const attributes = [
         `src="${escapeHtml(source)}"`,
-        `width="${width}"`,
-        `alt="${escapeHtml(String(data.filename ?? data.key ?? ''))}"`,
+        // a size picked for the image is stored as a style, like a resize does
+        sizeStyle === '' ? `width="${width}"` : `style="${sizeStyle}"`,
+        `alt="${escapeHtml(details.alt ?? String(data.filename ?? data.key ?? ''))}"`,
         `pimcore_id="${escapeHtml(String(data.id))}"`,
         'pimcore_type="asset"',
         // tells Pimcore to keep the original on output, since it is already small enough
@@ -1369,6 +1380,216 @@ export const WysiwygEditorCore = forwardRef<WysiwygEditorCoreRef, WysiwygEditorC
       insertHtml(buildImageHtml(picked.data))
     }
 
+    /** Selects `image` as a whole, the way the toolbar's image size control expects to find it. */
+    const selectImage = (image: Node): void => {
+      const selection = contentRef.current?.ownerDocument.defaultView?.getSelection()
+
+      if (isNil(selection)) {
+        return
+      }
+
+      const range = image.ownerDocument!.createRange()
+
+      range.selectNode(image)
+      selection.removeAllRanges()
+      selection.addRange(range)
+    }
+
+    /**
+     * A click on an image selects it. Browsers leave a caret beside the image instead, which gives
+     * the image size control nothing to work on; a double click also opens that control, the way
+     * the classic editors open their image dialog.
+     */
+    const handleContentClick = (event: React.MouseEvent<HTMLDivElement>): void => {
+      const target = event.target
+
+      if (!isEditable || !hasImageDialog || !(target instanceof Node) || target.nodeName !== 'IMG') {
+        return
+      }
+
+      selectImage(target)
+      refreshFormatState()
+
+      if (event.detail >= 2) {
+        setImagePopoverOpen(true)
+      }
+    }
+
+    /**
+     * Gives `image` the size as a style in pixels, which the page shows as it is and from which
+     * Pimcore generates a matching thumbnail on output. A style rather than the `width`/`height`
+     * attributes: Pimcore's default wysiwyg sanitizer keeps `style` on an image but drops those
+     * attributes. Any attribute size, like the one a dropped image comes with, goes, so the two
+     * cannot disagree; a side the size leaves out is not set at all, so the browser keeps the
+     * image's proportions on it.
+     */
+    const applyImageSize = (image: HTMLElement, size: ImageSize): void => {
+      image.removeAttribute('width')
+      image.removeAttribute('height')
+      image.style.removeProperty('width')
+      image.style.removeProperty('height')
+
+      if (!isNil(size.width)) {
+        image.style.width = `${size.width}px`
+      }
+
+      if (!isNil(size.height)) {
+        image.style.height = `${size.height}px`
+      }
+
+      if (image.getAttribute('style') === '') {
+        image.removeAttribute('style')
+      }
+    }
+
+    /**
+     * Inserts an image at a caret the way the inline marks are committed, so a plain space right
+     * after the caret stays one rather than being promoted to &nbsp; as `insertHTML` would. Over a
+     * selection the image takes the selected content's place, which the browser handles itself.
+     */
+    const insertImage = (range: Range, html: string): void => {
+      if (!range.collapsed) {
+        insertHtml(html)
+
+        return
+      }
+
+      const inserted = commitAround(range, (draft, draftRange) => {
+        const template = draft.ownerDocument.createElement('template')
+
+        template.innerHTML = html
+
+        const image = template.content.firstChild
+
+        if (isNil(image)) {
+          return undefined
+        }
+
+        draftRange.insertNode(image)
+
+        return { after: image }
+      })
+
+      // a caret with no span around it to commit, such as one in an empty field, takes the plain way
+      if (isNil(inserted)) {
+        insertHtml(html)
+
+        return
+      }
+
+      emitChange()
+      refreshFormatState()
+    }
+
+    /**
+     * Applies the image popover: changes the selected image — its file, alternative text and size —
+     * or, with no image selected, inserts the picked one at the caret.
+     */
+    const handleApplyImage = ({ asset, alt, size }: ImageChanges): void => {
+      if (!isEditable) {
+        return
+      }
+
+      focusContent()
+
+      const content = contentRef.current
+      const selection = content?.ownerDocument.defaultView?.getSelection()
+
+      if (isNil(content) || isNil(selection) || selection.rangeCount === 0) {
+        return
+      }
+
+      const range = selection.getRangeAt(0)
+      const image = findSelectedImage(content, range)
+
+      if (isNil(image)) {
+        if (!isNil(asset)) {
+          insertImage(range, buildImageHtml({ id: asset.id, fullPath: asset.fullPath, filename: asset.filename }, { alt, size }))
+        }
+
+        return
+      }
+
+      const imageRange = content.ownerDocument.createRange()
+
+      imageRange.selectNode(image)
+
+      // committed like the inline marks rather than replaced in place, which would promote a plain
+      // space beside the image to &nbsp;
+      const changed = commitAround(imageRange, (_draft, _draftRange, locate) => {
+        const draftImage = locate(image)
+
+        if (!(draftImage instanceof HTMLElement)) {
+          return undefined
+        }
+
+        if (!isNil(asset)) {
+          // the element attributes are what Pimcore resolves the image from on output
+          draftImage.setAttribute('src', asset.previewUrl)
+          draftImage.setAttribute('pimcore_id', String(asset.id))
+          draftImage.setAttribute('pimcore_type', 'asset')
+          draftImage.removeAttribute('pimcore_disable_thumbnail')
+        }
+
+        // an image that never had an alternative text does not get an empty one just for this
+        if (alt !== (draftImage.getAttribute('alt') ?? '')) {
+          draftImage.setAttribute('alt', alt)
+        }
+        applyImageSize(draftImage, size)
+
+        return { after: draftImage }
+      })
+
+      // keep the image selected, so it can be changed again straight away
+      if (!isNil(changed)) {
+        selectImage(changed)
+      }
+
+      emitChange()
+      refreshFormatState()
+    }
+
+    const handleImagePopoverOpenChange = (open: boolean): void => {
+      setImagePopoverOpen(open)
+
+      if (!open) {
+        setChosenImageAsset(undefined)
+      }
+    }
+
+    /**
+     * Asks the application for an image. The picked one opens the popover again, with the selection
+     * back where it was: the picker is a modal of its own (in the parent window, when the editor
+     * sits in a document's edit frame), so focus and the selection have left the field meanwhile.
+     */
+    const handleChooseImageAsset = async (): Promise<void> => {
+      if (!isEditable) {
+        return
+      }
+
+      // the popover would float above the picker's modal
+      handleImagePopoverOpenChange(false)
+
+      const picked = await services.pickImage?.()
+
+      if (isNil(picked) || picked.type !== 'asset' || picked.data.type !== 'image' || !isPlaceable(picked)) {
+        return
+      }
+
+      const id = Number(picked.data.id)
+      const fullPath = String(picked.data.fullPath)
+
+      setChosenImageAsset({
+        id,
+        fullPath,
+        filename: String(picked.data.filename ?? fullPath.split('/').pop() ?? ''),
+        previewUrl: services.imageUrl?.(id, { width: DROPPED_IMAGE_WIDTH }) ?? fullPath
+      })
+      focusContent()
+      refreshFormatState()
+      setImagePopoverOpen(true)
+    }
+
     const handleApplyCodeView = (edited: string): void => {
       setCodeViewOpen(false)
 
@@ -1419,8 +1640,13 @@ export const WysiwygEditorCore = forwardRef<WysiwygEditorCoreRef, WysiwygEditorC
             onIndent={ handleIndent }
             onOpenCodeView={ isNil(services.CodeEditor) ? undefined : () => { setCodeViewOpen(true) } }
             onPasteAsPlainText={ () => { void handlePasteAsPlainText() } }
-            onPickImage={ isNil(services.pickImage) ? undefined : () => { void handlePickImage() } }
+            onPickImage={ isNil(services.pickImage) || hasImageDialog ? undefined : () => { void handlePickImage() } }
             onPickLink={ isNil(services.pickLink) ? undefined : () => { void handlePickLink() } }
+            imagePopoverOpen={ imagePopoverOpen }
+            onImagePopoverOpenChange={ handleImagePopoverOpenChange }
+            chosenImageAsset={ chosenImageAsset }
+            onChooseImageAsset={ hasImageDialog ? () => { void handleChooseImageAsset() } : undefined }
+            onApplyImage={ handleApplyImage }
             onToggleMark={ handleToggleMark }
           />
         ) }
@@ -1430,6 +1656,7 @@ export const WysiwygEditorCore = forwardRef<WysiwygEditorCoreRef, WysiwygEditorC
           contentEditable={ isEditable }
           data-empty={ valueIsEmpty }
           data-placeholder={ placeholder }
+          onClick={ handleContentClick }
           onInput={ handleInput }
           onKeyDown={ handleKeyDown }
           ref={ contentRef }

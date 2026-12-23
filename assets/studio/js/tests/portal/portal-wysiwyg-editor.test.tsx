@@ -128,6 +128,15 @@ describe('PortalWysiwygEditor', () => {
     expect(screen.getByRole('button', { name: 'Insert link' })).toBeInTheDocument()
   })
 
+  it('has no image dialog: a double click on an image opens nothing', () => {
+    const { content } = renderEditor('<p><img src="/a.jpg" pimcore_id="5" pimcore_type="asset"></p>', { onPickImage: jest.fn(async () => null) })
+
+    fireEvent.click(content.querySelector('img') as HTMLElement, { detail: 2 })
+
+    expect(screen.queryByRole('spinbutton')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'wysiwyg-editor.toolbar.image-dialog' })).toBeNull()
+  })
+
   it('AC4: editing a link\'s href keeps its pimcore_id and pimcore_type', () => {
     const { content, onChange } = renderEditor('<p>see <a href="/en/old" pimcore_id="12" pimcore_type="document">orf</a></p>')
     placeCaret(content.querySelector('a')?.firstChild as Node, 1)
