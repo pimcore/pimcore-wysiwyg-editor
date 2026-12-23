@@ -128,6 +128,14 @@ describe('PortalWysiwygEditor', () => {
     expect(screen.getByRole('button', { name: 'Insert link' })).toBeInTheDocument()
   })
 
+  it('has wording for the alignment buttons without the portal translating them', () => {
+    renderEditor('<p>x</p>')
+
+    for (const name of ['Align left', 'Align center', 'Align right', 'Justify']) {
+      expect(screen.getByRole('button', { name })).toBeInTheDocument()
+    }
+  })
+
   it('AC4: editing a link\'s href keeps its pimcore_id and pimcore_type', () => {
     const { content, onChange } = renderEditor('<p>see <a href="/en/old" pimcore_id="12" pimcore_type="document">orf</a></p>')
     placeCaret(content.querySelector('a')?.firstChild as Node, 1)
